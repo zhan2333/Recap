@@ -14,11 +14,13 @@ public final class WhisperCppEngine: TranscriptionEngine {
     public enum EngineError: Error, LocalizedError {
         case modelLoadFailed(URL)
         case inferenceFailed(Int32)
+        case audioTooLong
 
         public var errorDescription: String? {
             switch self {
             case .modelLoadFailed(let url): "Failed to load whisper model at \(url.path)"
             case .inferenceFailed(let code): "whisper_full failed with code \(code)"
+            case .audioTooLong: "Audio exceeds the whisper sample limit"
             }
         }
     }
@@ -44,7 +46,20 @@ public final class WhisperCppEngine: TranscriptionEngine {
         language: String = "auto",
         onEvent: (@Sendable (TranscriptionEvent) -> Void)? = nil
     ) throws -> Transcript {
+        try transcribe(samples: samples, language: language, offsetMilliseconds: 0, onEvent: onEvent)
+    }
+
+    // Pass the full PCM so language detection and all segment timestamps stay on the original timeline.
+    public func transcribe(
+        samples: [Float],
+        language: String,
+        offsetMilliseconds: Int32,
+        onEvent: (@Sendable (TranscriptionEvent) -> Void)? = nil
+    ) throws -> Transcript {
+        guard !samples.isEmpty else { return Transcript(segments: []) }
+        guard let sampleCount = Int32(exactly: samples.count) else { throw EngineError.audioTooLong }
         var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
+        params.offset_ms = max(0, offsetMilliseconds)
         params.no_context = true      // never condition on previous text (repetition-loop guard)
         params.n_max_text_ctx = 0
         params.print_progress = false
@@ -52,7 +67,7 @@ public final class WhisperCppEngine: TranscriptionEngine {
         params.print_special = false
         params.n_threads = Int32(min(8, ProcessInfo.processInfo.activeProcessorCount))
 
-        let box = CallbackBox(onEvent: onEvent)
+        let box = CallbackBox(onEvent: onEvent, startFrame: params.offset_ms / 10)
         if onEvent != nil {
             let boxPtr = Unmanaged.passUnretained(box).toOpaque()
             params.new_segment_callback = newSegmentCallback
@@ -64,7 +79,7 @@ public final class WhisperCppEngine: TranscriptionEngine {
         let status = language.withCString { lang -> Int32 in
             params.language = lang
             return samples.withUnsafeBufferPointer { buf in
-                whisper_full(ctx, params, buf.baseAddress, Int32(buf.count))
+                whisper_full(ctx, params, buf.baseAddress, sampleCount)
             }
         }
         withExtendedLifetime(box) {}
@@ -79,9 +94,12 @@ public final class WhisperCppEngine: TranscriptionEngine {
 // Bridges Swift closures through whisper's C function-pointer callbacks.
 private final class CallbackBox {
     let onEvent: (@Sendable (TranscriptionEvent) -> Void)?
+    let startFrame: Int32
+    var awaitingFirstSegment = false
 
-    init(onEvent: (@Sendable (TranscriptionEvent) -> Void)?) {
+    init(onEvent: (@Sendable (TranscriptionEvent) -> Void)?, startFrame: Int32) {
         self.onEvent = onEvent
+        self.startFrame = startFrame
     }
 }
 
@@ -103,6 +121,24 @@ private func newSegmentCallback(
     let box = Unmanaged<CallbackBox>.fromOpaque(userData).takeUnretainedValue()
     let total = whisper_full_n_segments(ctx)
     for i in (total - nNew)..<total {
+        if box.awaitingFirstSegment {
+            box.awaitingFirstSegment = false
+            // A pair of timestamp tokens can leave a gap between the last word of one
+            // window and the start of the next. Recover the actual seek position from
+            // the first segment's absolute end and its window-relative 20 ms token.
+            // See whisper.cpp v1.9.2, whisper_full_with_state (token_timestamps off).
+            let count = whisper_full_n_tokens(ctx, i)
+            if count > 0 {
+                let token = whisper_full_get_token_id(ctx, i, count - 1)
+                let relative = token - whisper_token_beg(ctx)
+                if relative > 0 {
+                    let frame = whisper_full_get_segment_t1(ctx, i) - 2 * Int64(relative)
+                    if frame > box.startFrame, let offset = Int32(exactly: frame * 10) {
+                        box.onEvent?(.checkpoint(offsetMilliseconds: offset))
+                    }
+                }
+            }
+        }
         box.onEvent?(.segment(makeSegment(ctx, i)))
     }
 }
@@ -115,5 +151,18 @@ private func progressCallback(
 ) {
     guard let userData else { return }
     let box = Unmanaged<CallbackBox>.fromOpaque(userData).takeUnretainedValue()
-    box.onEvent?(.progress(Double(progress) / 100.0))
+    // whisper reports the remaining range in whole percentages, once per window.
+    let total = state.map { whisper_n_len_from_state($0) } ?? 0
+    if box.awaitingFirstSegment, progress > 0, progress < 100, total > box.startFrame {
+        // A complete silent window produced no timestamp tokens. The percentage is
+        // rounded down, so this lower bound never skips undecoded audio.
+        let frame = Int64(box.startFrame) + Int64(total - box.startFrame) * Int64(progress) / 100
+        if let offset = Int32(exactly: frame * 10) {
+            box.onEvent?(.checkpoint(offsetMilliseconds: offset))
+        }
+    }
+    box.awaitingFirstSegment = true
+    let start = total > 0 ? min(1, Double(box.startFrame) / Double(total)) : 0
+    let fraction = min(1, max(0, Double(progress) / 100))
+    box.onEvent?(.progress(start + (1 - start) * fraction))
 }

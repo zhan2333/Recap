@@ -39,6 +39,7 @@ Course replay → on-device transcript → exam key points → lecture-note PDF,
 </p>
 
 - Paste direct links to classroom replays or import local audio/video; whisper transcribes on this device. Batch-paste many links at once, and merge multi-part videos into a single lecture
+- Reopen Recap after quitting or restarting your Mac to resume the queue automatically. Recap reuses completed files and continues the current file from the last saved checkpoint. Choosing to transcribe a finished lecture again starts it from scratch
 - **Evidence Thread**: every extracted key point links back to where the teacher said it in the transcript. The takeaway is the way in; the words are what count
 - The key-points page collects must-memorize items, core concepts, solution paths, common mix-ups, and assignments; a course-wide exam review is one click away
 

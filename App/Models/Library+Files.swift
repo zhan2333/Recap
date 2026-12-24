@@ -64,7 +64,7 @@ extension Lecture {
 }
 
 extension MediaPart {
-    static let fileKinds = ["mp4", "mp4.part", "part.json", "waveform.json"]
+    static let fileKinds = ["mp4", "mp4.part", "part.json", "part.partial.json", "waveform.json"]
 
     func fileName(_ kind: String) -> String {
         "\(Course.validStem(fileStem, fallback: id.uuidString)).\(kind)"

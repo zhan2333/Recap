@@ -58,6 +58,7 @@ final class LibraryStore {
     private var storageUsers: [UUID: UUID] = [:]
     var hasActiveStorageUsers: Bool { !storageUsers.isEmpty }
     private var storageRecoveryError: Error?
+    var canRestoreQueue: Bool { storageRecoveryError == nil }
     static let pathsDidChange = Notification.Name("LibraryStorePathsDidChange")
 
     // Fired after any mutation
@@ -438,6 +439,10 @@ extension LibraryStore {
 
     func partTranscriptURL(_ part: MediaPart, in course: Course) -> URL {
         courseDirectory(course).appendingPathComponent(storedPart(part, in: course).fileName("part.json"))
+    }
+
+    func partCheckpointURL(_ part: MediaPart, in course: Course) -> URL {
+        courseDirectory(course).appendingPathComponent(storedPart(part, in: course).fileName("part.partial.json"))
     }
 
     func partWaveformURL(_ part: MediaPart, in course: Course) -> URL {

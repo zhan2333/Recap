@@ -35,7 +35,7 @@ description: 在 Recap 课程目录里以视频课堂及其转写为主线把握
 
 - `course` 包含 `id`、`name` 和 `files`；`files` 的键为 `textbook.txt`、`review.tex`、`review.pdf`、`review.md`、`教材目录.md`、`教材分章`。
 - `lectures` 是 `[{id, name, files, parts}]`；按 `lectures.json` 的讲次 UUID 匹配 `id`，不要用可能重名或已修改的 `name` 匹配。每讲 `files` 的键为 `mp4`、`mp4.part`、`txt`、`srt`、`segments.json`、`analysis.json`、`analysis-raw.txt`、`handout.tex`、`handout.pdf`、`handout.md`、`waveform.json`、`matches.json`、`part.json`、`合并前重点.json`、`文稿索引.md`、`文稿分段`。
-- 每讲 `parts` 是 `[{id, files}]`，列出显式分段或单媒体讲次的隐式分段；分段 `files` 的键为 `mp4`、`mp4.part`、`part.json`、`waveform.json`。需要读取分段媒体或缓存时按分段 UUID 匹配，不从讲次文件名推导分段路径。旧版清单可能没有 `parts`，缺少所需路径时报告缺口。
+- 每讲 `parts` 是 `[{id, files}]`，列出显式分段或单媒体讲次的隐式分段；分段 `files` 的键为 `mp4`、`mp4.part`、`part.json`、`part.partial.json`、`waveform.json`。旧版清单可能没有断点路径。需要读取分段媒体或缓存时按分段 UUID 匹配，不从讲次文件名推导分段路径。旧版清单可能没有 `parts`，缺少所需路径时报告缺口。
 - `files` 的值均为相对当前课程目录的**实际文件名或目录名**，读写时直接使用对应值。例如单讲讲义写入该讲 `files["handout.tex"]` 和 `files["handout.pdf"]`，课程总表写入 `course.files["review.tex"]` 和 `course.files["review.pdf"]`。清单列出路径不表示文件已经存在，仍需检查输入是否可读。
 - 迁移未完成时，清单可能仍指向 UUID 文件名或旧的 `review.*`；这些路径仍然有效，以清单为准，不擅自迁移、覆盖同名其他文件或创建另一套名字。清单损坏或缺少所需路径时报告问题，不猜输出位置。
 - **仅在没有 `.recap-files.json` 的旧版课程中**，单讲全部沿用 `<UUID>.<后缀>`（含 `<UUID>.handout.tex/pdf/md`），课程总表沿用 `review.tex/pdf/md`，教材沿用 `textbook.txt`、`教材目录.md` 和 `教材分章/`；UUID 取自 `lectures.json`。不为了采用新名称而由 CLI 迁移旧文件。
@@ -59,6 +59,7 @@ description: 在 Recap 课程目录里以视频课堂及其转写为主线把握
 ./<分段存储名>.mp4              分段媒体；单媒体讲次使用隐式分段
 ./<分段存储名>.mp4.part         下载中的媒体缓存，可能不存在
 ./<分段存储名>.part.json        分段转写缓存，可能不存在
+./<分段存储名>.part.partial.json App 续转用的临时断点，可能不存在，不用作完整文稿
 ./<讲次存储名>.waveform.json    波形缓存，分段缓存路径另见 parts
 ./<讲次存储名>.matches.json     原话匹配缓存，可能不存在
 ./<课程存储名>.textbook.txt      教材提取文本，可能不存在
@@ -68,9 +69,10 @@ description: 在 Recap 课程目录里以视频课堂及其转写为主线把握
 ./<课程存储名>.review.pdf        课程考试重点，App 优先读取
 ./<课程存储名>.review.md         课程总表的降级稿/明确要求的 Markdown
 ../courses.json                 课程清单，只读
+../.recap-transcription-queue.json App 维护的跨课程转写队列，可能不存在
 ~~~
 
-机器协议元数据 `.recap-files.json`、`courses.json`、`lectures.json`、改名恢复日志 `.recap-rename.json` 及 skill 安装路径（`.claude/skills`、`.agents/skills`、`AGENTS.md`、`GEMINI.md`）保持固定，不加业务名称或短 ID。不得修改这些元数据或恢复日志、移动 skill 安装路径，也不扩展分析 JSON 的六字段 Schema。
+机器协议元数据 `.recap-files.json`、`courses.json`、`lectures.json`、改名恢复日志 `.recap-rename.json`、转写队列 `.recap-transcription-queue.json` 及 skill 安装路径（`.claude/skills`、`.agents/skills`、`AGENTS.md`、`GEMINI.md`）保持固定，不加业务名称或短 ID。不得修改这些元数据、恢复日志或分段断点，不得移动 skill 安装路径，也不扩展分析 JSON 的六字段 Schema。
 
 讲义最终 `.tex` 应自足：分章草稿可在工作目录用 `\input` 组装，交付前合成正文，避免留下对临时目录的依赖。文档与工作记录引用文件时保留清单给出的实际名称。
 

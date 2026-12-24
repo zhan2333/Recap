@@ -16,7 +16,7 @@ final class LibraryStoreTests: XCTestCase {
                                 "analysis-raw.txt", "handout.pdf", "handout.tex", "handout.md",
                                 "waveform.json", "matches.json", "part.json", "合并前重点.json", "文稿索引.md", "文稿分段"]
     private let courseKinds = ["textbook.txt", "review.pdf", "review.tex", "review.md", "教材目录.md", "教材分章"]
-    private let partKinds = ["mp4", "mp4.part", "part.json", "waveform.json"]
+    private let partKinds = ["mp4", "mp4.part", "part.json", "part.partial.json", "waveform.json"]
 
     func testNewRecordsAlwaysIncludeTheirShortIDsAndKeepProtocolNames() async throws {
         let root = try temporaryRoot()
@@ -455,10 +455,17 @@ final class LibraryStoreTests: XCTestCase {
         let existingCache = Data("[{\"start\":0,\"end\":12,\"text\":\"authoritative part cache\"}]".utf8)
         try existingCache.write(to: store.partTranscriptURL(firstPart, in: course))
         expectedCaches[firstPart.id] = existingCache
+        let secondPart = try XCTUnwrap(store.mediaParts(of: second, in: course).first?.part)
+        let originalCheckpoint = store.partCheckpointURL(secondPart, in: course)
+        XCTAssertEqual(originalCheckpoint.lastPathComponent, "\(stem(second.name, id: second.id)).part.partial.json")
+        let checkpoint = Data("incomplete second pass".utf8)
+        try checkpoint.write(to: originalCheckpoint)
 
         let merged = try XCTUnwrap(store.mergeLectures([first.id, second.id], in: course))
 
         XCTAssertEqual(merged.id, first.id)
+        XCTAssertFalse(files.fileExists(atPath: originalCheckpoint.path))
+        XCTAssertEqual(try Data(contentsOf: store.partCheckpointURL(secondPart, in: course)), checkpoint)
         XCTAssertEqual(Set(merged.parts?.map(\.id) ?? []), Set([first.id, second.id]))
         XCTAssertNil(store.lecture(id: second.id, in: course))
         XCTAssertEqual(store.priorAnalyses(of: merged, in: course).count, 2)
@@ -689,7 +696,8 @@ final class LibraryStoreTests: XCTestCase {
         var result = lectureKinds.map { store.productURL(lecture, in: course, ext: $0) }
         for entry in store.mediaParts(of: lecture, in: course) {
             result += [entry.url, entry.url.appendingPathExtension("part"),
-                       store.partTranscriptURL(entry.part, in: course), store.partWaveformURL(entry.part, in: course)]
+                       store.partTranscriptURL(entry.part, in: course), store.partCheckpointURL(entry.part, in: course),
+                       store.partWaveformURL(entry.part, in: course)]
         }
         return result
     }
@@ -725,6 +733,7 @@ final class LibraryStoreTests: XCTestCase {
                 let actual = try XCTUnwrap(actualParts.first { $0.part.id == part.id }, file: file, line: line)
                 let expected = ["mp4": actual.url, "mp4.part": actual.url.appendingPathExtension("part"),
                                 "part.json": store.partTranscriptURL(actual.part, in: course),
+                                "part.partial.json": store.partCheckpointURL(actual.part, in: course),
                                 "waveform.json": store.partWaveformURL(actual.part, in: course)]
                 for (kind, path) in part.files {
                     XCTAssertFalse(path.hasPrefix("/"), file: file, line: line)
@@ -765,6 +774,7 @@ final class LibraryStoreTests: XCTestCase {
             let artifacts = try XCTUnwrap(fixture.partArtifacts[entry.part.id], file: file, line: line)
             let paths = ["mp4": entry.url, "mp4.part": entry.url.appendingPathExtension("part"),
                          "part.json": store.partTranscriptURL(entry.part, in: course),
+                         "part.partial.json": store.partCheckpointURL(entry.part, in: course),
                          "waveform.json": store.partWaveformURL(entry.part, in: course)]
             for (kind, original) in artifacts {
                 let url = try XCTUnwrap(paths[kind], file: file, line: line)
@@ -809,7 +819,8 @@ final class LibraryStoreTests: XCTestCase {
         ]
         let partArtifacts = Dictionary(uniqueKeysWithValues: parts.map { part in
             (part.id, ["mp4": Data("media \(part.id)".utf8), "mp4.part": Data("partial \(part.id)".utf8),
-                       "part.json": segments, "waveform.json": Data("[0.1,0.2,0.3]".utf8)])
+                       "part.json": segments, "part.partial.json": Data("checkpoint \(part.id)".utf8),
+                       "waveform.json": Data("[0.1,0.2,0.3]".utf8)])
         })
         let protocolArtifacts = ["AGENTS.md", "GEMINI.md", ".claude/skills/recap-review/SKILL.md", ".agents/skills/recap-review/SKILL.md"]
             .reduce(into: [String: Data]()) { $0[$1] = Data("fixed protocol path \($1)".utf8) }

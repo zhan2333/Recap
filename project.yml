@@ -94,6 +94,8 @@ targets:
           - Models/PDFNavigation.swift
           - Models/UpdateInstaller.swift
           - Models/TerminalStudioReference.swift
+          - Models/Settings.swift
+          - Pipeline/*.swift
       - path: Plugin
         includes:
           - ShellRunner.swift

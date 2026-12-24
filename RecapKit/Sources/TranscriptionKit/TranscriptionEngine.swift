@@ -55,6 +55,8 @@ public struct Transcript: Sendable, Codable {
 
 // Progress reported while a transcription is running.
 public enum TranscriptionEvent: Sendable {
+    // Audio before this absolute position has been decoded. May lag the UI progress.
+    case checkpoint(offsetMilliseconds: Int32)
     case segment(TranscriptSegment)
     case progress(Double) // 0...1
 }
